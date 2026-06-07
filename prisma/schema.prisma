@@ -1,0 +1,93 @@
+// Prisma schema — new-planner (meal planner)
+// Local-first: SQLite for dev, swappable to Postgres later by changing the
+// datasource provider + DATABASE_URL. See docs/adr/0002.
+// Macros are stored as explicit columns; micronutrient targets are stored as a
+// JSON-encoded string (microTargetsJson) so SQLite stays portable and we can
+// extend the nutrient set without a migration. Default targets come from the
+// official FDA Daily Values (21 CFR 101.9) — see src/lib/nutrition.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime    @default(now())
+  households   Household[]
+}
+
+model Household {
+  id        String    @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members   Person[]
+  recipes   Recipe[]
+  createdAt DateTime  @default(now())
+
+  @@index([ownerId])
+}
+
+model Person {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+
+  // Inputs for the Mifflin-St Jeor calculator (all optional — targets can be set manually)
+  sex           String? // "male" | "female"
+  age           Int?
+  heightCm      Float?
+  weightKg      Float?
+  activityLevel String? // "sedentary" | "light" | "moderate" | "active" | "very_active"
+  goal          String? // "lose" | "maintain" | "gain"
+
+  // Portion scaling relative to a standard serving (1.0 = standard)
+  portionFactor Float @default(1.0)
+
+  // Macro targets (per day)
+  calorieTarget Int?
+  proteinTarget Float? // grams
+  carbTarget    Float? // grams
+  fatTarget     Float? // grams
+  fiberTarget   Float? // grams
+
+  // Micronutrient targets, JSON-encoded: { "sodium": 2300, "potassium": 4700, ... } in mg/µg
+  microTargetsJson String?
+
+  // Free-text dietary restrictions / allergies
+  restrictions String?
+
+  createdAt DateTime @default(now())
+
+  @@index([householdId])
+}
+
+// Scaffolded for Phase 2 (recipe booklet). Not yet surfaced in the UI.
+model Recipe {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  name        String
+  sourceType  String    @default("manual") // "text" | "url" | "manual"
+  sourceUrl   String?
+  servings    Int       @default(1)
+
+  ingredientsJson String  @default("[]")
+  stepsJson       String  @default("[]")
+  nutritionJson   String? // per-serving macros/micros from USDA FoodData Central
+  tagsJson        String  @default("[]")
+  prepType        String  @default("assembly") // "prep" | "assembly" | "freezer"
+
+  createdAt DateTime @default(now())
+
+  @@index([householdId])
+}
